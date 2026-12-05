@@ -6,6 +6,7 @@ export class VideoDocument {
     this.gradeRange = definition.gradeRange || '';
     this.description = definition.description || '';
     this.narrator = definition.narrator || 'houselearning-calm';
+    this.accent = definition.accent || '#61dafb';
     this.scenes = definition.scenes;
     this.subtitles = definition.subtitles || [];
   }

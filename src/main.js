@@ -2,7 +2,6 @@ import { VideoDocument } from './core/VideoDocument.js';
 import { AnimationClock } from './core/AnimationClock.js';
 import { SceneManager } from './core/SceneManager.js';
 import { CanvasRenderer } from './renderer/CanvasRenderer.js';
-import { PythagoreanScene } from './scenes/PythagoreanScene.js';
 import { SubtitleTrack } from './subtitles/SubtitleTrack.js';
 import { BrowserSpeechProvider } from './narration/BrowserSpeechProvider.js';
 import { AssetNarrationProvider } from './narration/AssetNarrationProvider.js';
@@ -12,9 +11,16 @@ import { PlayerController } from './player/PlayerController.js';
 import { MediaRecorderExporter } from './export/MediaRecorderExporter.js';
 import { FirebaseAuthAdapter } from './auth/FirebaseAuthAdapter.js';
 import { demoCatalog } from './definitions/demos.js';
+import { proceduralLesson } from './definitions/proceduralCatalog.js';
+import { LessonAnalytics } from './analytics/LessonAnalytics.js';
 
-const selectedDemo = ['pythagorean','cell','newton'].includes(new URLSearchParams(location.search).get('video')) ? new URLSearchParams(location.search).get('video') : 'pythagorean';
-const video = new VideoDocument(demoCatalog[selectedDemo]);
+const params = new URLSearchParams(location.search);
+const requestedDemo = params.get('video') || 'pythagorean';
+const requestedGrade = params.get('grade') || '';
+const selectedDemo = demoCatalog[requestedDemo] ? requestedDemo : requestedDemo;
+const definition = demoCatalog[selectedDemo] || proceduralLesson(selectedDemo, requestedGrade);
+const video = new VideoDocument(definition);
+const analytics = new LessonAnalytics(selectedDemo);
 const canvas = document.querySelector('#video-canvas');
 const renderer = new CanvasRenderer(canvas);
 const clock = new AnimationClock(video.duration);
@@ -25,13 +31,15 @@ const narrationPaths = selectedDemo==='cell'
   ? ['./public/audio/narration/full-cell.wav']
   : selectedDemo==='newton'
     ? ['./public/audio/narration/full-newton.wav']
-    : ['./public/audio/narration/full-pythagorean.wav'];
+    : selectedDemo==='pythagorean'
+      ? ['./public/audio/narration/full-pythagorean.wav']
+      : [];
 const narration = new AssetNarrationProvider(narrationProfiles[video.narrator], narrationPaths, browserNarration);
 const mixer = new AudioMixer();
 const exporter = new MediaRecorderExporter();
 const auth = new FirebaseAuthAdapter({ testUser: new URLSearchParams(location.search).get('testAuth') === '1', signInUrl:'https://www.houselearning.org/auth/' });
 
-renderer.setScene(selectedDemo);
+renderer.setScene(selectedDemo, { accent: video.accent });
 
 document.querySelector('#video-title').textContent=video.title;
 
@@ -43,13 +51,14 @@ const ui = {
   progress: document.querySelector('#progress'), current: document.querySelector('#current-time'), duration: document.querySelector('#duration'),
   subtitle: document.querySelector('#subtitle'), mute: document.querySelector('#mute-button'), fullscreen: document.querySelector('#fullscreen-button'),
   download: document.querySelector('#download-button'), subtitleToggle: document.querySelector('#subtitle-toggle'), menu: document.querySelector('#context-menu'),
+  zoom: document.querySelector('#camera-zoom'), transition: document.querySelector('#transition-preset'), analyticsSummary: document.querySelector('#analytics-summary'),
   menuDownload: document.querySelector('#menu-download'), menuPlay: document.querySelector('#menu-play'),
   mixerReset: document.querySelector('#mixer-reset'), theme: document.querySelector('#theme-toggle'), demoSelect: document.querySelector('#demo-select')
 };
 
 function formatTime(seconds) { const safe=Math.max(0,Math.floor(seconds)); return `${Math.floor(safe/60)}:${String(safe%60).padStart(2,'0')}`; }
 
-const player = new PlayerController({ clock, renderer, document:video, subtitleTrack, narration, mixer, onState:({time,running,subtitle})=>{
+const player = new PlayerController({ clock, renderer, document:video, subtitleTrack, narration, mixer, analytics, onState:({time,running,subtitle})=>{
   ui.current.textContent=formatTime(time);
   ui.duration.textContent=formatTime(video.duration);
   ui.progress.value=Math.round((time/video.duration)*1000);
@@ -74,14 +83,18 @@ for(const id of ['narration','music','effects','overall']){
   });
 }
 ui.mixerReset.addEventListener('click',()=>{const defaults={narration:.9,music:.18,effects:.55,overall:.8};for(const [id,value] of Object.entries(defaults)){const input=document.querySelector(`#${id}-volume`);input.value=value;mixer.setVolume(id,value);if(id==='narration')narration.setVolume(value);} });
-ui.demoSelect.value=selectedDemo;ui.demoSelect.addEventListener('change',()=>{const url=new URL(location.href);url.searchParams.set('video',ui.demoSelect.value);location.assign(url.toString());});
+if(![...ui.demoSelect.options].some(option=>option.value===selectedDemo)){const option=new Option(video.title,selectedDemo);ui.demoSelect.add(option);}ui.demoSelect.value=selectedDemo;ui.demoSelect.addEventListener('change',()=>{const url=new URL(location.href);url.searchParams.set('video',ui.demoSelect.value);location.assign(url.toString());});
 ui.theme.addEventListener('click',()=>{document.body.classList.toggle('light');const light=document.body.classList.contains('light');ui.theme.setAttribute('aria-label',light?'Toggle dark theme':'Toggle light theme');});
+ui.zoom.addEventListener('input',()=>renderer.setCameraZoom(Number(ui.zoom.value)/100));
+ui.transition.addEventListener('change',()=>renderer.setTransitionPreset(ui.transition.value));
+window.addEventListener('houselearning-video-analytics',(event)=>{const count=JSON.parse(localStorage.getItem('houselearning-video-analytics-v1')||'[]').length;ui.analyticsSummary.textContent=`${count} local events • ${event.detail.name}`;});
 
 async function downloadVideo(){
+  analytics.export('webm');
   if(!(await auth.isSignedIn())){await auth.signInPrompt();return;}
   const fallbackPath=selectedDemo==='pythagorean'?'./public/exports/pythagorean-theorem-fallback.webm':null;
   const response=fallbackPath?await fetch(fallbackPath):null;
-  if(response?.ok){const blob=await response.blob();const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='pythagorean-theorem.webm';document.body.appendChild(link);link.click();link.remove();return;}
+  if(response?.ok){const blob=await response.blob();const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${selectedDemo}-lesson.webm`;document.body.appendChild(link);link.click();link.remove();return;}
   player.pause();
   await mixer.init();
   await mixer.scheduleExportNarration(narration,selectedDemo==='cell'?[0,10,22]:selectedDemo==='newton'?[0,12,24]:[0,9,19,30]);
@@ -90,7 +103,7 @@ async function downloadVideo(){
   ui.download.textContent='Download';
   if(!result.ok){window.alert(result.reason);return;}
   if(!result.audioIncluded){window.alert('Recording completed without narration audio and was not offered for download.');return;}
-  const link=document.createElement('a');link.href=result.url;link.download='pythagorean-theorem.webm';document.body.appendChild(link);link.click();link.remove();
+  const link=document.createElement('a');link.href=result.url;link.download=`${selectedDemo}-lesson.webm`;document.body.appendChild(link);link.click();link.remove();
 }
 ui.download.addEventListener('click',downloadVideo);
 ui.menuDownload.addEventListener('click',()=>{ui.menu.hidden=true;downloadVideo();});

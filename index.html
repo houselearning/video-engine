@@ -34,6 +34,8 @@
           <button id="subtitle-toggle" class="icon-button" type="button" aria-label="Hide subtitles" aria-pressed="true">Subtitles</button>
           <button id="fullscreen-button" class="icon-button" type="button" aria-label="Enter fullscreen">Fullscreen</button>
           <button id="download-button" class="icon-button" type="button" aria-label="Download video">Download</button>
+          <label class="camera-control">Zoom <input id="camera-zoom" type="range" min="80" max="125" value="100" aria-label="Camera zoom"></label>
+          <label class="transition-control">Transition <select id="transition-preset" aria-label="Scene transition preset"><option value="cinematic">Cinematic</option><option value="crossfade">Crossfade</option><option value="cut">Direct cut</option></select></label>
         </div>
       </div>
 
@@ -46,6 +48,10 @@
         <label>Music <input id="music-volume" type="range" min="0" max="1" step="0.01" value="0.18"></label>
         <label>Effects <input id="effects-volume" type="range" min="0" max="1" step="0.01" value="0.55"></label>
         <label>Overall <input id="overall-volume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+        <div class="analytics-summary" aria-label="Local analytics summary">
+          <h2>Local session</h2>
+          <output id="analytics-summary">0 events</output>
+        </div>
       </aside>
     </section>
 
@@ -55,6 +61,6 @@
     </div>
   </main>
 
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js?v=procedural-v2"></script>
 </body>
 </html>
